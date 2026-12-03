@@ -568,6 +568,41 @@
             oninput: (e) => { s.prune_backup_keep = Number(e.target.value); paintHint(); }
           });
 
+          async function clearUninstallBackups(ev) {
+            const btn = ev && ev.currentTarget;
+            const run = async () => {
+              try {
+                const snap = await API.engine('apps.backups_list', {});
+                const cnt = (snap && snap.count) || 0;
+                const bytes = (snap && snap.total_bytes) || 0;
+                if (!cnt) {
+                  toast(T('当前没有卸载备份缓存，无需清理', 'No uninstall backup cache to clean'), 'info');
+                  return;
+                }
+                const yes = await confirm({
+                  title: T('一键清理卸载备份缓存', 'Clear Uninstall Backup Cache'),
+                  body: T(`将永久删除全部 ${UI.fmtCount(cnt)} 份卸载备份缓存（共 ${UI.fmtBytes(bytes)}），删除后无法从备份恢复已清理的注册表项。是否继续？`,
+                    `Permanently delete all ${UI.fmtCount(cnt)} uninstall backup(s) (${UI.fmtBytes(bytes)})? Registry keys cannot be restored afterwards.`),
+                  ok: T('一键清理', 'Clear all'),
+                  danger: true
+                });
+                if (!yes) return;
+                const res = await API.engine('apps.backups_clear', { confirm: true });
+                const removed = (res && res.removed) || 0;
+                const freed = (res && res.freed_bytes) || 0;
+                toast(T(`已清理 ${UI.fmtCount(removed)} 份卸载备份缓存，释放 ${UI.fmtBytes(freed)}`,
+                  `Cleared ${UI.fmtCount(removed)} backup(s), freed ${UI.fmtBytes(freed)}`), 'ok');
+              } catch (e) {
+                toast(T('清理卸载备份失败：', 'Failed to clear uninstall backups: ') + errText(e), 'error');
+              }
+            };
+            if (btn && typeof withButtonBusy === 'function') {
+              await withButtonBusy(btn, T('清理中…', 'Clearing…'), run);
+            } else {
+              await busy(run, T('正在清理卸载备份缓存…', 'Clearing uninstall backup cache…'), 'settings');
+            }
+          }
+
           async function previewPrune(ev) {
             const btn = ev && ev.currentTarget;
             const run = async () => {
@@ -611,13 +646,18 @@
                 h('button', {
                   type: 'button',
                   class: 'set-text-btn',
+                  onclick: clearUninstallBackups
+                }, T('一键清理卸载备份', 'Clear uninstall backups')),
+                h('button', {
+                  type: 'button',
+                  class: 'set-text-btn',
                   onclick: previewPrune
                 }, T('清理预演', 'Preview')),
                 setSwitch(s.prune_enabled !== false, (v) => { s.prune_enabled = v; paintHint(); }, {
                   ariaLabel: T('自动精简本地数据', 'Auto-prune local data')
                 })
               ),
-              T('只保留最新数据，防止历史记录与缩略图缓存无限增长', 'Keep recent history and thumbs bounded automatically')
+              T('只保留最新数据，防止历史记录、缩略图与卸载备份缓存无限增长', 'Keep recent history, thumbs and uninstall backups bounded automatically')
             ),
             h('div', { class: 'set-more-grid-wrap' },
               h('div', { class: 'set-quad' },

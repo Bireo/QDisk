@@ -2204,10 +2204,14 @@ body:has(.modal-mask:not(.closing)) .toasts { opacity: 0; pointer-events: none; 
 .custom-select {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
+  max-width: 100%;
   vertical-align: middle;
   outline: none;
 }
 .custom-select-trigger {
+  width: 100%;
+  max-width: 100%;
   height: 30px;
   padding: 0 10px;
   border-radius: var(--radius);
@@ -2216,6 +2220,7 @@ body:has(.modal-mask:not(.closing)) .toasts { opacity: 0; pointer-events: none; 
   color: var(--text-1);
   box-shadow: var(--shadow-btn);
   font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -2232,14 +2237,36 @@ body:has(.modal-mask:not(.closing)) .toasts { opacity: 0; pointer-events: none; 
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-weak);
 }
+/* 用 CSS Grid 叠放隐藏撑宽占位与当前文本：触发器始终保持最宽选项宽度，切换文本长度时绝不挤压同排左侧元素 */
+.custom-select-label-stack {
+  display: inline-grid;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .custom-select-label {
+  grid-area: 1 / 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.custom-select-sizer {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
 }
 .custom-select-arrow {
   display: inline-flex;
   align-items: center;
+  flex: 0 0 auto;
   color: var(--text-3);
   transition: transform var(--dur-2) var(--ease);
 }

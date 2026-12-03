@@ -269,13 +269,15 @@
         UI.pageSizePick((n) => App.setPageSize(n))
       );
 
-      /* 每页条数改了：就地重排当前结果，不重建页面（否则扫描结果会被清空） */
-      App._onPageSize = () => {
-        PAGE_SIZE = UI.pageSize();
-        S.page = 1;
-        render();
-        resultCard.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      };
+      /* 每页条数改了：就地重排当前结果，不重建页面（否则扫描结果会被清空）；独立事件订阅，防止慢扫描卸载误清其它页 */
+      const offPageSize = window.App && typeof App.on === 'function'
+        ? App.on('pageSize:changed', (v) => {
+          PAGE_SIZE = Number(v) || UI.pageSize();
+          S.page = 1;
+          render();
+          resultCard.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        })
+        : () => {};
       const resultCard = h('div', { class: 'card stretch-card shot-card' },
         h('div', { class: 'shot-head' },
           h('div', { class: 'shot-title' },
@@ -661,15 +663,17 @@
 
       /* 输入页码跳转：越界自动夹到 1..pages */
       function jumpTo(v) {
-        if (!S.items.length) return;
-        const pages = Math.max(1, Math.ceil(S.items.length / PAGE_SIZE));
+        const list = sortedItems();
+        if (!list.length) return;
+        const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
         const n = clampInt(v, 1, pages);
         gotoPage(n);
         pageInput.value = String(S.page);
       }
 
       function gotoPage(p) {
-        const pages = Math.max(1, Math.ceil(S.items.length / PAGE_SIZE));
+        const list = sortedItems();
+        const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
         const next = Math.min(Math.max(1, p), pages);
         if (next === S.page) return;
         S.page = next;
@@ -1383,10 +1387,10 @@
 
       return function unmount() {
         shotsUnmounted = true;
+        offPageSize();
         if (activeViewerClose) { try { activeViewerClose(); } catch (_) {} activeViewerClose = null; }
         liveJump = null;
-        if (window.App) window.App._onPageSize = null;
-        setActions();
+        if (!window.App || App._mountedId === 'shots') setActions();
       };
     },
 

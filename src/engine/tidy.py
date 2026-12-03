@@ -8548,6 +8548,165 @@ def _engine_apps_cleanup(params):
             "failed": failed}
 
 
+def _backup_entry_stats(path):
+    """统计单条卸载备份（目录或文件）的 (file_count, total_bytes, mtime)，绝不穿越重解析点。"""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return 0, 0, 0.0
+    mtime = float(st.st_mtime or 0.0)
+    if _is_reparse_point(path) or not os.path.isdir(path):
+        return 1, int(st.st_size or 0), mtime
+    files = 0
+    total = 0
+    stack = [path]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    ep = e.path
+                    try:
+                        est = os.lstat(ep)
+                    except OSError:
+                        continue
+                    if _is_reparse_point(ep):
+                        files += 1
+                        continue
+                    if os.path.isdir(ep):
+                        stack.append(ep)
+                    else:
+                        files += 1
+                        total += int(est.st_size or 0)
+                        if est.st_mtime and est.st_mtime > mtime:
+                            mtime = float(est.st_mtime)
+        except OSError:
+            continue
+    return files, total, mtime
+
+
+def _scan_uninstall_backups():
+    """枚举 <数据目录>\\卸载备份 下全部备份缓存条目（按修改时间倒序）。"""
+    root = backup_dir()
+    items = []
+    total_files = 0
+    total_bytes = 0
+    exists = os.path.isdir(root)
+    if exists:
+        try:
+            with os.scandir(root) as it:
+                for e in it:
+                    p = e.path
+                    is_dir = False
+                    try:
+                        is_dir = (not _is_reparse_point(p)) and os.path.isdir(p)
+                    except OSError:
+                        is_dir = False
+                    files, size, mtime = _backup_entry_stats(p)
+                    total_files += files
+                    total_bytes += size
+                    items.append({
+                        "name": e.name,
+                        "path": p,
+                        "is_dir": is_dir,
+                        "files": files,
+                        "bytes": size,
+                        "mtime": mtime,
+                    })
+        except OSError:
+            pass
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return {
+        "dir": root,
+        "exists": exists,
+        "count": len(items),
+        "file_count": total_files,
+        "total_bytes": total_bytes,
+        "items": items,
+    }
+
+
+def _engine_apps_backups_list(_params):
+    """apps.backups_list：列出所有卸载后残留清理生成的备份缓存与体积统计。"""
+    return _scan_uninstall_backups()
+
+
+def _engine_apps_backups_clear(params):
+    """apps.backups_clear：一键清理卸载备份缓存（支持全清或按名称指定清理）。
+
+    confirm=False 时仅预演返回计划；confirm=True 才真正删除。
+    所有目标严格限制在 backup_dir() 直接子项内，防路径穿越与重解析点穿透。
+    """
+    p = params if isinstance(params, dict) else {}
+    confirm = _engine_get(p, "confirm", False, bool)
+    raw_names = p.get("names", None)
+    root = backup_dir()
+    root_norm = os.path.normcase(os.path.normpath(root))
+
+    snap = _scan_uninstall_backups()
+    by_name = {it["name"]: it for it in snap["items"]}
+    targets = []
+    failed = []
+
+    if raw_names is None:
+        targets = list(snap["items"])
+    else:
+        if not isinstance(raw_names, list):
+            raise EngineError("names 必须是字符串数组")
+        seen = set()
+        for raw in raw_names:
+            name = str(raw or "").strip()
+            if (not name or name in (".", "..") or "/" in name or "\\" in name
+                    or os.path.basename(name) != name):
+                failed.append({"target": str(raw or ""), "why": "无效的备份名称"})
+                continue
+            if name in seen:
+                continue
+            seen.add(name)
+            full = os.path.normpath(os.path.join(root, name))
+            if os.path.normcase(os.path.dirname(full)) != root_norm:
+                failed.append({"target": name, "why": "路径超出卸载备份目录范围"})
+                continue
+            if name in by_name:
+                targets.append(by_name[name])
+
+    if not confirm:
+        return {
+            "dry_run": True,
+            "dir": root,
+            "count": len(targets),
+            "bytes": sum(t["bytes"] for t in targets),
+            "items": targets,
+            "failed": failed,
+        }
+
+    removed_names = []
+    freed_bytes = 0
+    for t in targets:
+        full = os.path.normpath(t["path"])
+        if os.path.normcase(os.path.dirname(full)) != root_norm:
+            failed.append({"target": t["name"], "why": "路径超出卸载备份目录范围"})
+            continue
+        try:
+            _safe_rmtree(full)
+            removed_names.append(t["name"])
+            freed_bytes += int(t["bytes"] or 0)
+        except OSError as ex:
+            failed.append({"target": t["name"], "why": "删除失败：%s" % ex})
+
+    after = _scan_uninstall_backups()
+    return {
+        "dry_run": False,
+        "dir": root,
+        "removed": len(removed_names),
+        "removed_names": removed_names,
+        "freed_bytes": freed_bytes,
+        "failed": failed,
+        "remaining": after["count"],
+        "remaining_bytes": after["total_bytes"],
+    }
+
+
 # ---------- 自启动管理与进程释放助手 ----------
 
 _STARTUP_IGNORED_FILES = {"desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store"}
@@ -11528,6 +11687,7 @@ _ENGINE_BUILTIN_METHODS = frozenset({
     "cache.list", "cache.clean", "clean.auto",
     "apps.list", "apps.icons", "apps.uninstall", "apps.registry",
     "apps.delete_entry", "apps.force_remove", "apps.leftovers", "apps.cleanup",
+    "apps.backups_list", "apps.backups_clear",
     "startup.list", "startup.toggle", "startup.delete",
     "process.close", "process.list", "system.performance",
     "search.status", "search.index", "search.query", "search.top",
@@ -11608,6 +11768,8 @@ _ENGINE_METHODS = {
     "apps.force_remove": _engine_apps_force_remove,
     "apps.leftovers": _engine_apps_leftovers,
     "apps.cleanup": _engine_apps_cleanup,
+    "apps.backups_list": _engine_apps_backups_list,
+    "apps.backups_clear": _engine_apps_backups_clear,
     "startup.list": _engine_startup_list,
     "startup.toggle": _engine_startup_toggle,
     "startup.delete": _engine_startup_delete,

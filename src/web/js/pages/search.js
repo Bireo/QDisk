@@ -535,7 +535,11 @@
             h('button', {
               class: 'btn sm', disabled: state.page <= 0, onclick: () => { state.page -= 1; paint(); }
             }, icon('chevron-left', 12), h('span', { text: T('上一页', 'Prev') })),
-            h('span', { class: 'small', text: (state.page + 1) + ' / ' + pageCount() }),
+            h('span', {
+              class: 'small mono',
+              style: { fontVariantNumeric: 'tabular-nums', minWidth: '7ch', textAlign: 'center', display: 'inline-block', flexShrink: '0' },
+              text: (state.page + 1) + ' / ' + pageCount()
+            }),
             h('button', {
               class: 'btn sm',
               disabled: state.searching || (state.page + 1 >= pageCount() && state.items.length < state.limit),
@@ -929,6 +933,14 @@
         }
       };
 
+      const offPageSize = window.App && typeof App.on === 'function'
+        ? App.on('pageSize:changed', (v) => {
+          PAGE_SIZE = Number(v) || UI.pageSize();
+          state.page = 0;
+          paint();
+        })
+        : () => {};
+
       setActions();
 
       bindBlankMenu();
@@ -936,13 +948,14 @@
       await refreshStatus();
 
       return function unmount() {
+        offPageSize();
         if (manager && manager.modal && typeof manager.modal.close === 'function') {
           manager.modal.close();
         }
         manager = null;
         liveJump = null;
         active = null;
-        setActions();
+        if (!window.App || App._mountedId === 'search') setActions();
       };
     },
 

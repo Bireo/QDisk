@@ -163,15 +163,21 @@
       const sizes = [15, 30, 60, 100, 200];
       const v = sizes.includes(Number(n)) ? Number(n) : 15;
       UI.state.pageSize = v;
+      if (typeof UI.syncPageSizePickers === 'function') UI.syncPageSizePickers(v);
       this.cfg = { ...(this.cfg || {}), page_size: v };
-      try { await API.configSet({ page_size: v }); } catch { /* ignore */ }
-      /* 页面自己就地重渲染：直接 navigate 会因为「已在这一页」而提前返回，
-         强制重挂载又会清空页面状态（例如扫描结果），所以交给页面接管。 */
+      /* 先就地通知页面重排（同步零延迟，且不依赖单一全局 _onPageSize 钩子，防止慢页延迟卸载误清空），
+         再异步持久化到配置文件。 */
+      const hookSet = appHooks.get('pageSize:changed');
+      const hasHook = !!(hookSet && hookSet.size > 0);
+      if (hasHook) emitAppHook('pageSize:changed', v);
+      let handled = hasHook;
       if (typeof App._onPageSize === 'function') {
-        try { App._onPageSize(v); } catch (e) { console.error(e); }
-        return;
+        try { App._onPageSize(v); handled = true; } catch (e) { console.error(e); }
       }
-      await navigate(this.current, false);
+      try { await API.configSet({ page_size: v }); } catch { /* ignore */ }
+      if (!handled) {
+        await navigate(this.current, false, { force: true });
+      }
     },
     async setPowerMode(mode) {
       const m = ['balanced', 'silent', 'turbo'].includes(mode) ? mode : 'balanced';

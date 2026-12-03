@@ -2163,6 +2163,61 @@ class TestAppCleanup(EngineCase):
             _drop_reg_tree_quiet(winreg.HKEY_CURRENT_USER, sub)
 
 
+class TestAppBackups(EngineCase):
+    """apps.backups_list / apps.backups_clear：统计、预演、按名清理、全清与防路径穿越。"""
+
+    def data_dir(self):
+        return self.rpc_ok("settings.get")["data_dir"]
+
+    def _seed_backup(self, name, payload=b"REGEDIT4\r\n"):
+        root = os.path.join(self.data_dir(), "卸载备份")
+        d = os.path.join(root, name)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "1.reg"), "wb") as f:
+            f.write(payload)
+        return d
+
+    def test_list_dry_run_selective_and_clear_all(self):
+        empty = self.rpc_ok("apps.backups_list")
+        self.assertEqual(empty["count"], 0)
+        self.assertEqual(empty["total_bytes"], 0)
+
+        d1 = self._seed_backup("AppA_20261201_100000", b"a" * 128)
+        d2 = self._seed_backup("AppB_20261202_100000", b"b" * 256)
+
+        listed = self.rpc_ok("apps.backups_list")
+        self.assertEqual(listed["count"], 2, listed)
+        self.assertEqual(listed["file_count"], 2, listed)
+        self.assertEqual(listed["total_bytes"], 384, listed)
+
+        # 默认 dry_run 不删盘
+        dry = self.rpc_ok("apps.backups_clear", {})
+        self.assertTrue(dry["dry_run"], dry)
+        self.assertEqual(dry["count"], 2, dry)
+        self.assertTrue(os.path.isdir(d1))
+        self.assertTrue(os.path.isdir(d2))
+
+        # 路径穿越必须被拦截进 failed，绝不删外部目录
+        bad = self.rpc_ok("apps.backups_clear", {
+            "confirm": True,
+            "names": ["../logs", "..", "AppA_20261201_100000"]
+        })
+        self.assertEqual(bad["removed"], 1, bad)
+        self.assertEqual(bad["removed_names"], ["AppA_20261201_100000"])
+        self.assertEqual(len(bad["failed"]), 2, bad)
+        self.assertFalse(os.path.exists(d1))
+        self.assertTrue(os.path.isdir(d2))
+        self.assertEqual(bad["remaining"], 1)
+
+        # 一键全清剩余备份
+        cleared = self.rpc_ok("apps.backups_clear", {"confirm": True})
+        self.assertFalse(cleared["dry_run"])
+        self.assertEqual(cleared["removed"], 1, cleared)
+        self.assertEqual(cleared["freed_bytes"], 256, cleared)
+        self.assertEqual(cleared["remaining"], 0, cleared)
+        self.assertFalse(os.path.exists(d2))
+
+
 class TestSearch(EngineCase):
     def build(self, folder, reuse=False):
         return self.rpc_ok("search.index",

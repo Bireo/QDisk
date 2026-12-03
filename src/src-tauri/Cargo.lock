@@ -4176,7 +4176,7 @@ dependencies = [
 
 [[package]]
 name = "tidy-assistant"
-version = "1.49.2"
+version = "1.50.0"
 dependencies = [
  "anyhow",
  "bzip2",

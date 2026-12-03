@@ -414,7 +414,7 @@
         }, T('下一页', 'Next'), '›');
         ref.body.appendChild(h('div', { class: 'row', style: { marginTop: '6px' } },
           prev,
-          h('span', { class: 'small muted mono' },
+          h('span', { class: 'small muted mono', style: { fontVariantNumeric: 'tabular-nums' } },
             T('第 ' + ref.page + ' / ' + pages + ' 页 · 共 ' + fmtCount(items.length) + ' 项',
               'Page ' + ref.page + ' / ' + pages + ' · ' + fmtCount(items.length) + ' items')),
           next,
@@ -1006,11 +1006,20 @@
       const copyText = UI.copy;
 
       /* ---------- 初始化 ---------- */
-      /* 每页条数改了：就地重排各分组，不重建页面 */
-      App._onPageSize = () => {
-        PAGE_SIZE = UI.pageSize();
-        render();
-      };
+      /* 每页条数改了：就地重排已展开分组，不折叠也不重建页面；通过独立事件解绑，避免慢扫描延迟卸载误清其它页 */
+      const offPageSize = window.App && typeof App.on === 'function'
+        ? App.on('pageSize:changed', (v) => {
+          PAGE_SIZE = Number(v) || UI.pageSize();
+          if (!refs.size) {
+            render();
+            return;
+          }
+          refs.forEach((ref, name) => {
+            ref.page = 1;
+            if (ref.filled) renderGroupBody(name);
+          });
+        })
+        : () => {};
       setActions();
 
       liveJump = function (payload) {
@@ -1030,9 +1039,9 @@
       }
 
       return function unmount() {
+        offPageSize();
         liveJump = null;
-        if (window.App) window.App._onPageSize = null;
-        setActions();
+        if (!window.App || App._mountedId === 'cache') setActions();
       };
     },
 

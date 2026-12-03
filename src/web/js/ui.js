@@ -7,6 +7,15 @@
     return PAGE_SIZES.includes(Number(state.pageSize)) ? Number(state.pageSize) : 15;
   }
 
+  function syncPageSizePickers(n) {
+    const v = PAGE_SIZES.includes(Number(n)) ? Number(n) : pageSize();
+    state.pageSize = v;
+    if (window.UI && window.UI.state) window.UI.state.pageSize = v;
+    document.querySelectorAll('.custom-select[data-page-size-pick="1"]').forEach((el) => {
+      if (typeof el.setValue === 'function') el.setValue(String(v));
+    });
+  }
+
   /* 列表页通用的「每页条数」选择器：使用自定义胶囊下拉组件，支持 (onChange) 与 (current, sizes, onChange) 重载 */
   function pageSizePick(arg1, arg2, arg3) {
     let cur = pageSize();
@@ -29,15 +38,15 @@
       options: sizes.map((n) => ({ value: String(n), label: T(n + ' 条', n + ' rows') })),
       value: String(cur),
       alignUp: false,
-      className: 'sm',
+      className: 'sm page-size-select',
       title: T('每页条数', 'Rows per page'),
       onChange: (val) => {
         const n = Number(val) || 15;
-        state.pageSize = n;
-        if (window.UI && window.UI.state) window.UI.state.pageSize = n;
-        try { onChange && onChange(n); } catch { /* ignore */ }
+        syncPageSizePickers(n);
+        try { onChange && onChange(n); } catch (err) { console.error(err); }
       }
     });
+    sel.dataset.pageSizePick = '1';
     return sel;
   }
 
@@ -1291,6 +1300,7 @@
     let curVal = value !== undefined && value !== null ? String(value) : (opts[0] ? opts[0].value : '');
 
     const labelSpan = h('span', { class: 'custom-select-label' });
+    const labelStack = h('span', { class: 'custom-select-label-stack' }, labelSpan);
     const arrowSpan = h('span', { class: 'custom-select-arrow', html: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' });
     const trigger = h('button', {
       type: 'button',
@@ -1298,10 +1308,21 @@
       'aria-haspopup': 'listbox',
       'aria-expanded': 'false',
       title: title || ''
-    }, labelSpan, arrowSpan);
+    }, labelStack, arrowSpan);
 
     const menuEl = h('div', { class: 'custom-select-menu', role: 'listbox' });
     const wrap = h('div', { class: 'custom-select ' + className }, trigger, menuEl);
+
+    function syncSizers() {
+      labelStack.innerHTML = '';
+      opts.forEach((o) => {
+        labelStack.appendChild(h('span', {
+          class: 'custom-select-sizer',
+          'aria-hidden': 'true'
+        }, o.label));
+      });
+      labelStack.appendChild(labelSpan);
+    }
 
     function updateLabel() {
       const match = opts.find((o) => String(o.value) === String(curVal));
@@ -1326,6 +1347,7 @@
         }, h('span', null, o.label));
         menuEl.appendChild(item);
       });
+      syncSizers();
       updateLabel();
     }
 
@@ -1568,7 +1590,7 @@
     skeleton, loader, softIn, empty, card, section, table, icon, state, setActions, askBtn, setLang, onLangChange,
     menu, attachMenu, closeMenu, modal, closeModals, registerModalClose, preview, closePreview, previewFile,
     fileSrc, safeSetHtml,
-    pageSize, pageSizePick, PAGE_SIZES,
+    pageSize, pageSizePick, syncPageSizePickers, PAGE_SIZES,
     errText, copy,
     customSelect, initGlobalTooltip
   };

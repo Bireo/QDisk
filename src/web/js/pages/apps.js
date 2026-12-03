@@ -323,6 +323,42 @@
     const btnRefresh = btn('刷新', 'Refresh', 'ghost no-label-swap', 'refresh', () => loadApps(true));
     btnRefresh.style.minWidth = '68px';
     const btnOrphan = btn('排查孤立残留', 'Scan orphans', 'ghost sm', 'scan', () => scanOrphanLeftovers());
+    const backupBadge = h('span', {
+      class: 'wb-tab-badge',
+      style: { display: 'none', marginLeft: '2px', fontVariantNumeric: 'tabular-nums' }
+    }, '0');
+    const btnBackupCache = h('button', {
+      class: 'btn ghost sm',
+      type: 'button',
+      title: T('查看并一键清理卸载后生成的备份缓存', 'View and clear uninstall backup cache'),
+      onclick: () => openBackupCacheModal()
+    }, icon('broom', 14), h('span', null, T('备份缓存', 'Backup cache')), backupBadge);
+    let backupStatsCache = { count: 0, total_bytes: 0, dir: '', items: [] };
+    function updateBackupBtn(info) {
+      if (info && typeof info === 'object') backupStatsCache = info;
+      const cnt = Number(backupStatsCache.count) || 0;
+      const bytes = Number(backupStatsCache.total_bytes) || 0;
+      if (cnt > 0) {
+        backupBadge.textContent = String(cnt);
+        backupBadge.style.display = '';
+        btnBackupCache.title = T(
+          `卸载备份缓存：共 ${fmtCount(cnt)} 份，占用 ${fmtBytes(bytes)}（点击查看或一键清理）`,
+          `Uninstall backup cache: ${fmtCount(cnt)} item(s), ${fmtBytes(bytes)} (click to clear)`
+        );
+      } else {
+        backupBadge.style.display = 'none';
+        btnBackupCache.title = T('暂无卸载备份缓存（点击刷新检查）', 'No uninstall backup cache (click to check)');
+      }
+    }
+    async function refreshBackupStats() {
+      try {
+        const res = await API.engine('apps.backups_list', {});
+        if (isMounted && res) updateBackupBtn(res);
+        return res;
+      } catch (_) {
+        return null;
+      }
+    }
     const pageInput = h('input', {
       class: 'input sm pg-input',
       type: 'text',
@@ -511,7 +547,8 @@
           viewBtn('store', '系统应用', 'System apps')
         ),
         btnRefresh,
-        btnOrphan
+        btnOrphan,
+        btnBackupCache
       ),
       // 第二行：数据统计 + 排序分段控件 + 分页
       h('div', { class: 'toolbar wrap' },
@@ -1257,10 +1294,13 @@
         if (!isNaN(p)) gotoProcPage(p);
       }
     };
-    const procPageTotal = h('span', { class: 'pg-total' }, '1');
+    const procPageTotal = h('span', {
+      class: 'pg-total',
+      style: { display: 'inline-block', minWidth: '3ch', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
+    }, '1');
     const btnProcPrev = pagerBtn('chevron-left', '上一页', 'Previous', () => gotoProcPage(ProcState.page - 1));
     const btnProcNext = pagerBtn('chevron-right', '下一页', 'Next', () => gotoProcPage(ProcState.page + 1));
-    const procPagerBar = h('div', { class: 'row pg-bar', style: { gap: '4px', alignItems: 'center' } },
+    const procPagerBar = h('div', { class: 'row pg-bar', style: { gap: '4px', alignItems: 'center', flexShrink: '0' } },
       btnProcPrev, procPageInput, h('span', { style: { color: 'var(--text-3)', fontSize: '11px' } }, '/'), procPageTotal, btnProcNext
     );
 
@@ -3640,24 +3680,30 @@
     // 统一初始化当前活跃 Tab 的数据流与视图呈现（消灭单独分支导致的未过滤与空白状态）
     switchTab(currentTab);
 
-    /* 每页条数改了：就地重排当前表格，不重建页面 */
-    App._onPageSize = (v) => {
-      PAGE_SIZE = Number(v) || UI.pageSize();
-      if (currentTab === 'apps') {
+    /* 每页条数改了：就地重排当前表格，不重建页面；使用独立事件订阅避免其它慢页延迟卸载误清空 */
+    const offPageSize = window.App && typeof App.on === 'function'
+      ? App.on('pageSize:changed', (v) => {
+        PAGE_SIZE = Number(v) || UI.pageSize();
         S.page = 1;
-        applyFilter();
-      } else if (currentTab === 'startup') {
+        GlobalAppsCache.appsPage = 1;
         StartupState.page = 1;
-        applyStartupFilter();
-      } else if (currentTab === 'procs') {
+        GlobalAppsCache.startupPage = 1;
         ProcState.page = 1;
-        applyProcFilter();
-      }
-    };
+        GlobalAppsCache.procPage = 1;
+        if (currentTab === 'apps') {
+          applyFilter();
+        } else if (currentTab === 'startup') {
+          applyStartupFilter();
+        } else if (currentTab === 'procs') {
+          applyProcFilter();
+        }
+      })
+      : () => {};
     // 先让页面壳完成一帧绘制，再发数据请求：切页动画不被读取列表拖住。
     // 引擎调用已搬到后台线程，这里只是把首帧让给动画。
     requestAnimationFrame(() => {
       refreshAdmin();
+      refreshBackupStats();
       if (!GlobalAppsCache.storeLoaded) {
         setTimeout(() => {
           ensureStore().then(() => {
@@ -4662,6 +4708,7 @@
           });
           cleanupReport = r || {};
           removeAppFromState(app);
+          refreshBackupStats();
           goToStep(4);
         } catch (e) {
           toast(errText(e), 'error');
@@ -4700,13 +4747,48 @@
         bodyEl.appendChild(reportBox);
 
         if (backupDir) {
+          const leafName = String(backupDir).replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+          const backupTitle = h('div', { style: { fontWeight: '600' } }, T('注册表项安全备份位置', 'Registry Backup Location'));
+          const backupPathEl = h('div', { class: 'mono small ellipsis', style: { opacity: 0.85, marginTop: '2px' }, title: backupDir }, backupDir);
+          const btnOpenBak = btn('打开备份文件夹', 'Open folder', 'ghost sm', 'folder', () => openPath(backupDir));
+          const btnClearBak = btn('清理此备份', 'Clear backup', 'ghost sm danger', 'trash', async () => {
+            if (!leafName) return;
+            const ok = await confirm({
+              title: T('清理本次卸载备份', 'Clear this uninstall backup'),
+              body: T(`确认永久删除「${leafName}」备份缓存？删除后将无法通过该备份恢复已删注册表项。`,
+                `Permanently delete backup "${leafName}"? Registry keys cannot be restored from it afterwards.`),
+              ok: T('立即清理', 'Clear now'),
+              danger: true
+            });
+            if (!ok) return;
+            setBtnBusy(btnClearBak, true, '清理中…', 'Clearing…');
+            try {
+              const res = await API.engine('apps.backups_clear', { confirm: true, names: [leafName] });
+              if (res && res.removed > 0) {
+                backupTitle.textContent = T('本次卸载备份已清理', 'Backup cleared');
+                backupPathEl.textContent = T(`已释放 ${fmtBytes(res.freed_bytes || 0)}`, `Freed ${fmtBytes(res.freed_bytes || 0)}`);
+                btnOpenBak.style.display = 'none';
+                btnClearBak.style.display = 'none';
+                toast(T(`已清理备份缓存，释放 ${fmtBytes(res.freed_bytes || 0)}`, `Backup cleared, freed ${fmtBytes(res.freed_bytes || 0)}`), 'ok');
+                refreshBackupStats();
+              } else {
+                toast(T('该备份目录不存在或已清理', 'Backup not found or already cleared'), 'info');
+                refreshBackupStats();
+              }
+            } catch (e) {
+              toast(errText(e), 'error');
+            } finally {
+              setBtnBusy(btnClearBak, false);
+            }
+          });
           const backupRow = h('div', { class: 'wizard-status-banner info', style: { alignItems: 'center' } },
             icon('shield', 18),
             h('div', { style: { flex: '1', minWidth: '0' } },
-              h('div', { style: { fontWeight: '600' } }, T('注册表项安全备份位置', 'Registry Backup Location')),
-              h('div', { class: 'mono small ellipsis', style: { opacity: 0.85, marginTop: '2px' }, title: backupDir }, backupDir)
+              backupTitle,
+              backupPathEl
             ),
-            btn('打开备份文件夹', 'Open folder', 'ghost sm', 'folder', () => openPath(backupDir))
+            btnOpenBak,
+            leafName ? btnClearBak : null
           );
           bodyEl.appendChild(backupRow);
         }
@@ -4802,6 +4884,127 @@
         buttons: [{ id: 'close', label: T('关闭', 'Close'), kind: 'ghost' }]
       });
       setTimeout(() => inputEl.focus(), 50);
+    }
+
+    /* 卸载后备份缓存查看与一键清理弹窗 */
+    async function openBackupCacheModal() {
+      const snap = await refreshBackupStats();
+      if (!snap) {
+        toast(T('读取卸载备份缓存失败', 'Failed to inspect uninstall backup cache'), 'error');
+        return;
+      }
+      if (!snap.count) {
+        toast(T('当前没有卸载备份缓存，无需清理', 'No uninstall backup cache to clean'), 'info');
+        return;
+      }
+
+      let curSnap = snap;
+      let dlg = null;
+      const summaryEl = h('div', { class: 'wizard-status-banner info', style: { alignItems: 'center' } });
+      const listEl = h('div', {
+        class: 'stack',
+        style: { maxHeight: '300px', overflowY: 'auto', gap: '6px', paddingRight: '2px' }
+      });
+
+      function paintModal() {
+        summaryEl.innerHTML = '';
+        summaryEl.append(
+          icon('broom', 18),
+          h('div', { style: { flex: '1', minWidth: '0' } },
+            h('div', { style: { fontWeight: '600', fontVariantNumeric: 'tabular-nums' } },
+              T(`共 ${fmtCount(curSnap.count)} 份卸载备份缓存 · 占用 ${fmtBytes(curSnap.total_bytes || 0)}`,
+                `${fmtCount(curSnap.count)} uninstall backup(s) · ${fmtBytes(curSnap.total_bytes || 0)}`)),
+            h('div', { class: 'mono small ellipsis', style: { opacity: 0.8, marginTop: '2px' }, title: curSnap.dir || '' }, curSnap.dir || '')
+          ),
+          curSnap.dir ? btn('打开目录', 'Open folder', 'ghost sm', 'folder', () => openPath(curSnap.dir)) : null
+        );
+
+        listEl.innerHTML = '';
+        if (!curSnap.items || !curSnap.items.length) {
+          listEl.appendChild(empty(T('卸载备份缓存已清空', 'Uninstall backup cache is empty'), ''));
+          return;
+        }
+        curSnap.items.forEach((it) => {
+          const delOneBtn = iconBtn('删除此份备份', 'Delete this backup', 'trash', async () => {
+            delOneBtn.disabled = true;
+            try {
+              const r = await API.engine('apps.backups_clear', { confirm: true, names: [it.name] });
+              if (r && r.removed > 0) {
+                toast(T(`已清理「${it.name}」，释放 ${fmtBytes(r.freed_bytes || 0)}`,
+                  `Cleared "${it.name}", freed ${fmtBytes(r.freed_bytes || 0)}`), 'ok');
+              } else if (r && r.failed && r.failed.length) {
+                toast(r.failed[0].why || T('清理失败', 'Failed to clear'), 'error');
+              }
+              const next = await refreshBackupStats();
+              if (next) {
+                curSnap = next;
+                if (!curSnap.count && dlg) { dlg.close(); return; }
+                paintModal();
+              }
+            } catch (e) {
+              toast(errText(e), 'error');
+              delOneBtn.disabled = false;
+            }
+          }, true);
+          listEl.appendChild(h('div', {
+            class: 'row',
+            style: {
+              alignItems: 'center', gap: '10px', padding: '8px 10px',
+              borderRadius: '8px', border: '1px solid var(--line)', background: 'var(--surface-2)'
+            }
+          },
+            h('div', { style: { flex: '1', minWidth: '0' } },
+              h('div', { class: 'ellipsis', style: { fontWeight: '500', fontSize: '13px' }, title: it.name }, it.name),
+              h('div', { class: 'small muted', style: { marginTop: '2px', fontVariantNumeric: 'tabular-nums' } },
+                T(`${fmtCount(it.files || 0)} 个文件 · ${fmtBytes(it.bytes || 0)}`,
+                  `${fmtCount(it.files || 0)} file(s) · ${fmtBytes(it.bytes || 0)}`)
+                + (it.mtime ? ' · ' + UI.fmtTime(it.mtime) : ''))
+            ),
+            delOneBtn
+          ));
+        });
+      }
+
+      paintModal();
+
+      dlg = modal({
+        title: T('卸载备份缓存管理', 'Uninstall Backup Cache'),
+        wide: true,
+        body: h('div', { class: 'stack', style: { gap: '12px' } },
+          h('div', { class: 'small muted' },
+            T('每次深度卸载或清理残留时，系统会先导出注册表备份。确认软件卸载正常后可一键清理释放空间。',
+              'Registry backups are exported before cleaning leftovers. Once everything works fine, clear them with one click.')),
+          summaryEl,
+          listEl
+        ),
+        buttons: [
+          { id: 'close', label: T('关闭', 'Close'), kind: 'ghost' },
+          { id: 'clear_all', label: T('一键清理全部备份', 'Clear All Backups'), kind: 'danger' }
+        ],
+        onAction: async (id) => {
+          if (id !== 'clear_all') return;
+          try {
+            const res = await busy(
+              () => API.engine('apps.backups_clear', { confirm: true }),
+              T('正在一键清理卸载备份缓存…', 'Clearing uninstall backup cache…'),
+              'apps'
+            );
+            await refreshBackupStats();
+            const removed = (res && res.removed) || 0;
+            const freed = (res && res.freed_bytes) || 0;
+            const failCnt = (res && Array.isArray(res.failed)) ? res.failed.length : 0;
+            if (!failCnt) {
+              toast(T(`已一键清理 ${fmtCount(removed)} 份卸载备份缓存，释放 ${fmtBytes(freed)}`,
+                `Cleared ${fmtCount(removed)} backup(s), freed ${fmtBytes(freed)}`), 'ok');
+            } else {
+              toast(T(`已清理 ${fmtCount(removed)} 份（释放 ${fmtBytes(freed)}），${failCnt} 项清理失败`,
+                `Cleared ${fmtCount(removed)} (${fmtBytes(freed)}), ${failCnt} failed`), 'warn');
+            }
+          } catch (e) {
+            toast(errText(e), 'error');
+          }
+        }
+      });
     }
 
     /* 第四块不存在：残留内容合并进 loSection，保持顶层 3 块 */
@@ -4905,9 +5108,9 @@
       GlobalAppsCache.procPage = ProcState.page;
       GlobalAppsCache.perfSamples = PerfState.samples.slice();
       GlobalAppsCache.perfData = PerfState.perfData;
-      if (window.App) window.App._onPageSize = null;
+      offPageSize();
       if (UI.closeModals) UI.closeModals();
-      setActions();
+      if (!window.App || App._mountedId === 'apps') setActions();
     };
   }
 
