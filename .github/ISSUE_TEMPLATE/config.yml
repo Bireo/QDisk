@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Official Website & Documentation
+    url: https://bireo.github.io/QDisk/
+    about: Interactive feature tour, demo video chapters, and release overview.
+  - name: GitHub Releases & SHA256SUMS
+    url: https://github.com/Bireo/QDisk/releases
+    about: Download the latest Windows x64 installer, portable ZIP, and SHA-256 checksums.
+  - name: GitHub Discussions
+    url: https://github.com/Bireo/QDisk/discussions
+    about: Ask usage questions, suggest protected directory whitelists, or share custom YAML rules.
+  - name: Security Advisories
+    url: https://github.com/Bireo/QDisk/security/advisories/new
+    about: Privately report security vulnerabilities without public disclosure.

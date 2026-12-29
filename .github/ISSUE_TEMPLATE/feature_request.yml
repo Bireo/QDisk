@@ -1,0 +1,49 @@
+name: Feature Request
+description: Propose a new capability, protection whitelist entry, YAML rule preset, or workflow improvement.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        QDisk prioritizes local-only execution, explicit dry-run previews, reversible operations, and minimal dependencies.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Folder Organization & YAML Rules
+        - Protected Path / Whitelist Addition
+        - Archive Manager & Formats
+        - Cache Cleaner / Large Files / Migration
+        - Local AI Tools & Safety Cards
+        - UI / Accessibility / Localization
+        - Build / Packaging / Self-Hosted Updates
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What concrete workflow problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected behavior, UX, or safety constraints (e.g., dry-run or undo requirements).
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Mention any workarounds or trade-offs you considered.
+    validations:
+      required: false

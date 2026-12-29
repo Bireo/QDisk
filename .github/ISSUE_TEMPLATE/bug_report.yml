@@ -1,0 +1,82 @@
+name: Bug Report
+description: Report a reproducible defect, crash, false positive, or packaging issue in QDisk.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check existing [Issues](https://github.com/Bireo/QDisk/issues) before filing a duplicate.
+        For security vulnerabilities, use [GitHub Security Advisories](https://github.com/Bireo/QDisk/security/advisories/new) instead.
+
+  - type: dropdown
+    id: package_type
+    attributes:
+      label: Package Type
+      options:
+        - Installer (QDisk_*_x64-setup.exe)
+        - Portable ZIP (QDisk_*_x64-portable.zip)
+        - Built from source (build.ps1)
+    validations:
+      required: true
+
+  - type: input
+    id: qdisk_version
+    attributes:
+      label: QDisk Version
+      placeholder: "e.g., 1.50.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows Version
+      placeholder: "e.g., Windows 11 23H2 (x64)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Module
+      options:
+        - Folder Organizer (Dry-Run / Undo / YAML Rules)
+        - Local AI Assistant (Tools / Approval Cards / WinHTTP)
+        - Archive Manager (ZIP / 7Z / RAR / TAR)
+        - Tiered Cache Cleaner
+        - Large File Audit / Cross-Drive Migration
+        - Built-in Updater / SHA-256 Verification
+        - UI / Theme / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Provide minimal steps to reproduce the issue.
+      placeholder: |
+        1. Open QDisk and select...
+        2. Run...
+        3. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots
+      description: Attach relevant logs from %LOCALAPPDATA%\整理助手数据 (redact personal paths if needed).
+      render: text
+    validations:
+      required: false
