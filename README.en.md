@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg" />
-  <img src="docs/assets/banner-light.svg" alt="QDisk — Windows local file organizer, cache cleaner, and archive utility" width="100%" />
-</picture>
+<img src="./docs/assets/hero-banner-dark.png" alt="QDisk — Windows local file organizer, cache cleaner, and archive utility" width="100%" />
 
 <p>
   <a href="README.md">简体中文</a> · <strong>English</strong>

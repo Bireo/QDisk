@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg" />
-  <img src="docs/assets/banner-light.svg" alt="轻盘 QDisk — Windows 本地文件整理、磁盘清理与压缩包管理工具" width="100%" />
-</picture>
+<img src="./docs/assets/hero-banner-dark.png" alt="轻盘 QDisk — Windows 本地文件整理、磁盘清理与压缩包管理工具" width="100%" />
 
 <p>
   <strong>简体中文</strong> · <a href="README.en.md">English</a>
